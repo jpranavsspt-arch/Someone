@@ -1,0 +1,59 @@
+name: Prepare SOMEONE project
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract starter ZIP into the repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname 'SOMEONE-free-starter*.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Starter ZIP not found in the repository root."
+            exit 1
+          fi
+
+          mkdir -p /tmp/someone-starter
+          unzip -q "$ZIP_FILE" -d /tmp/someone-starter
+
+          # Use the only top-level folder when the ZIP contains one;
+          # otherwise use the extracted directory itself.
+          mapfile -t TOP_LEVEL < <(find /tmp/someone-starter -mindepth 1 -maxdepth 1 -print)
+          if [ "${#TOP_LEVEL[@]}" -eq 1 ] && [ -d "${TOP_LEVEL[0]}" ]; then
+            SOURCE_DIR="${TOP_LEVEL[0]}"
+          else
+            SOURCE_DIR="/tmp/someone-starter"
+          fi
+
+          # Copy project files, while never copying local secrets or build output.
+          rsync -a --exclude='.env.local' --exclude='node_modules' --exclude='.git' "$SOURCE_DIR/" ./
+
+          if [ ! -f package.json ]; then
+            echo "Could not find package.json at the repository root after extraction."
+            find . -maxdepth 3 -name package.json -print
+            exit 1
+          fi
+
+          rm -f "$ZIP_FILE"
+
+      - name: Commit extracted project files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extracted files to commit."
+          else
+            git commit -m "Extract SOMEONE starter project"
+            git push
+          fi
